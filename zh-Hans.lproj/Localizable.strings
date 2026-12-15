@@ -1387,3 +1387,36 @@
 "the file changed while it was playing" = "播放时文件已更改";
 "the file is shorter than when it was opened" = "文件比打开时更短";
 "Locations" = "位置";
+
+/* Dum Files Scope Lab */
+"Scope Lab" = "范围实验室";
+"Read / Write Scope Lab" = "读写范围实验室";
+"Ask worse_query for an extension, then verify listing, reading, writing and cleanup without touching existing files." = "向 worse_query 申请沙盒扩展，然后验证列目录、读取、写入与清理，不改动现有文件。";
+"Target path" = "目标路径";
+"Sandbox" = "沙盒";
+"Run Scope Test" = "运行范围测试";
+"Each run creates one temporary file, reads it back and removes it. The result below is a snapshot of the current sandbox scope." = "每次运行只创建一个临时文件，读回后立即删除。下方结果是当前沙盒范围的快照。";
+"Results" = "结果";
+"No probe has run yet." = "尚未运行探测。";
+"Enter an absolute path first." = "请先输入绝对路径。";
+"The write probe is limited to /private/var/mobile and /private/var/containers." = "写入探测仅限 /private/var/mobile 和 /private/var/containers。";
+"Probing the extension, the target, and a temporary file…" = "正在探测扩展、目标与临时文件…";
+"Target" = "目标";
+"Cannot stat the path" = "无法获取路径信息";
+"Sandbox extension" = "沙盒扩展";
+"worse_query / hotd0g grant acquired" = "已取得 worse_query / hotd0g 授权";
+"Parent grant attempted; continuing with direct access" = "已尝试父目录授权；继续直接访问";
+"Read directory" = "读取目录";
+"items" = "项";
+"Read file" = "读取文件";
+"Target is neither a regular file nor a directory." = "目标既不是普通文件也不是目录。";
+"Read back" = "读回校验";
+"The temporary file matches the probe payload." = "临时文件内容与探测数据一致。";
+"The read-back bytes did not match." = "读回字节不匹配。";
+"Cleanup" = "清理";
+"The temporary file was removed." = "临时文件已删除。";
+"Remove this file manually:" = "请手动删除此文件：";
+"All checks passed" = "全部检查通过";
+"passed" = "通过";
+"Scope probe finished" = "范围探测完成";
+"Read / Write" = "读写";
