@@ -7437,23 +7437,23 @@ static void wq_present_go_to_path(UIViewController *host, void (^openFolder)(NSS
     version.textAlignment = NSTextAlignmentCenter;
 
     UIButtonConfiguration *linkCfg = [UIButtonConfiguration plainButtonConfiguration];
-    linkCfg.title = @"GitHub";
+    linkCfg.title = @"Dum Files";
     linkCfg.image = [UIImage systemImageNamed:@"chevron.left.forwardslash.chevron.right"];
     linkCfg.imagePadding = 4;
     linkCfg.buttonSize = UIButtonConfigurationSizeSmall;
     linkCfg.baseForegroundColor = UIColor.secondaryLabelColor;
     UIButton *github = [UIButton buttonWithConfiguration:linkCfg primaryAction:[UIAction actionWithHandler:^(UIAction *__unused a) {
-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://github.com/kolbicz"] options:@{} completionHandler:nil];
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://github.com/mymyj05/DumFiles"] options:@{} completionHandler:nil];
     }]];
 
     UIButtonConfiguration *xcfg = [UIButtonConfiguration plainButtonConfiguration];
-    xcfg.title = @"@_kolbicz";
-    xcfg.image = [UIImage systemImageNamed:@"at"];
+    xcfg.title = @"WQ Files";
+    xcfg.image = [UIImage systemImageNamed:@"link"];
     xcfg.imagePadding = 4;
     xcfg.buttonSize = UIButtonConfigurationSizeSmall;
     xcfg.baseForegroundColor = UIColor.secondaryLabelColor;
     UIButton *x = [UIButton buttonWithConfiguration:xcfg primaryAction:[UIAction actionWithHandler:^(UIAction *__unused a) {
-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://x.com/_kolbicz"] options:@{} completionHandler:nil];
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://github.com/kolbicz/WQFiles"] options:@{} completionHandler:nil];
     }]];
 
     UIStackView *links = [[UIStackView alloc] initWithArrangedSubviews:@[github, x]];
@@ -8865,8 +8865,8 @@ static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 128)];
     UILabel *by = [UILabel new];
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
-    by.text = WQLocalizedFormat(@"Dum Files %@ (%@) by kolbicz",
-               info[@"CFBundleShortVersionString"] ?: @"?", wq_app_build_tag());
+    by.text = [NSString stringWithFormat:@"Dum Files %@ (%@) · fork of WQ Files by kolbicz",
+               info[@"CFBundleShortVersionString"] ?: @"?", wq_app_build_tag()];
     by.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     by.textColor = UIColor.secondaryLabelColor;
 
@@ -8882,8 +8882,8 @@ static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void
         }]];
     };
     UIStackView *links = [[UIStackView alloc] initWithArrangedSubviews:@[
-        link(@"GitHub", @"chevron.left.forwardslash.chevron.right", @"https://github.com/kolbicz"),
-        link(@"@_kolbicz", @"at", @"https://x.com/_kolbicz"),
+        link(@"Dum Files", @"chevron.left.forwardslash.chevron.right", @"https://github.com/mymyj05/DumFiles"),
+        link(@"WQ Files", @"link", @"https://github.com/kolbicz/WQFiles"),
     ]];
     links.spacing = 12;
 
