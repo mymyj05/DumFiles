@@ -390,12 +390,12 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     if (_running) return;
     NSString *path = [_pathField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (![path hasPrefix:@"/"]) {
-        [self showResults:@[[self result:@"Target" detail:WQLocalizedNullable(@"Enter an absolute path first.") state:WQScopeStateFail]];
+        [self showResults:@[[self result:@"Target" detail:WQLocalizedNullable(@"Enter an absolute path first.") state:WQScopeStateFail]]];
         return;
     }
     path = path.stringByStandardizingPath;
     if (![self pathIsInsideMobileContainers:path]) {
-        [self showResults:@[[self result:@"Target" detail:WQLocalizedNullable(@"The write probe is limited to /private/var/mobile and /private/var/containers.") state:WQScopeStateSkip]];
+        [self showResults:@[[self result:@"Target" detail:WQLocalizedNullable(@"The write probe is limited to /private/var/mobile and /private/var/containers.") state:WQScopeStateSkip]]];
         return;
     }
 
