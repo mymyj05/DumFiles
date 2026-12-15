@@ -254,16 +254,15 @@
         [rows.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-6],
     ]];
 
-    NSMutableArray *layers = [NSMutableArray arrayWithArray:@[
+    NSArray *layers = @[
         @[@"App Data", @"/private/var/mobile/Containers/Data/Application", @"square.stack.3d.up", DumMint()],
         @[@"App Groups", @"/private/var/mobile/Containers/Shared/AppGroup", @"square.stack.3d.down.right", DumViolet()],
         @[@"Extension Data", @"/private/var/mobile/Containers/Data/PluginKitPlugin", @"puzzlepiece.extension", DumSolar()],
         @[@"Internal Daemons", @"/private/var/mobile/Containers/Data/InternalDaemon", @"gearshape.2", DumTextDim()],
-    ]];
-    if (wq_app_bundles_reachable())
-        [layers addObject:@[@"App Bundles", @"/private/var/containers/Bundle/Application", @"app.badge", DumIon()]];
-    if (wq_system_areas_reachable())
-        [layers addObject:@[@"System Data", @"/private/var/containers/Data/System", @"cpu", DumIon()]];
+        @[@"App Bundles", @"/private/var/containers/Bundle/Application", @"app.badge", DumIon()],
+        @[@"System Data", @"/private/var/containers/Data/System", @"cpu", DumTextDim()],
+        @[@"System Groups", @"/private/var/containers/Shared/SystemGroup", @"lock.square.stack", DumSolar()],
+    ];
 
     for (NSUInteger i = 0; i < layers.count; i++) {
         NSArray *layer = layers[i];

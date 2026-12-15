@@ -185,6 +185,23 @@
     titleRow.axis = UILayoutConstraintAxisHorizontal;
     titleRow.alignment = UIStackViewAlignmentCenter;
     titleRow.spacing = 10;
+
+    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+    back.translatesAutoresizingMaskIntoConstraints = NO;
+    back.tintColor = DumText();
+    back.backgroundColor = [DumSurface() colorWithAlphaComponent:0.55];
+    back.layer.cornerRadius = 21;
+    back.layer.cornerCurve = kCACornerCurveContinuous;
+    back.layer.borderColor = DumStroke().CGColor;
+    back.layer.borderWidth = 0.8;
+    [back setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
+    [back addTarget:self action:@selector(goBack) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [back.widthAnchor constraintEqualToConstant:42],
+        [back.heightAnchor constraintEqualToConstant:42],
+    ]];
+    [titleRow addArrangedSubview:back];
+
     UIStackView *titles = [[UIStackView alloc] initWithFrame:CGRectZero];
     titles.axis = UILayoutConstraintAxisVertical;
     titles.spacing = 2;
@@ -291,6 +308,11 @@
         [_table.trailingAnchor constraintEqualToAnchor:_panel.contentView.trailingAnchor constant:-2],
     ]];
     [self updateReadout];
+}
+
+- (void)goBack
+{
+    [self.navigationController popViewControllerAnimated:YES];
 }
 
 - (void)startScan
