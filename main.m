@@ -43,6 +43,8 @@
 #import "WQInspector.h"
 #import "WQCrash.h"
 #import "WQDumUI.h"
+#import "DumBridge.h"
+#import "DumRootController.h"
 #import "WQScopeLab.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -9380,8 +9382,7 @@ static BOOL wq_ios_supported(void)
 static UIViewController *wq_make_root_view_controller(void)
 {
     if (!wq_ios_supported()) return [WQUnsupportedViewController new];
-    if (wq_prism_enabled()) return [WQPrismTabController new];
-    return [[WQNavigationController alloc] initWithRootViewController:[WQRootViewController new]];
+    return [DumRootController new];
 }
 
 static UIViewController *wq_top_view_controller(void);
@@ -9795,4 +9796,75 @@ int main(int argc, char *argv[])
         }
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(WQAppDelegate.class));
     }
+}
+
+#pragma mark - Dum advanced bridges
+
+static UIBarButtonItem *DumCloseBarButton(UINavigationController *nav)
+{
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"Done" style:UIBarButtonItemStyleDone target:nil action:nil];
+    __weak UINavigationController *weakNav = nav;
+    item.primaryAction = [UIAction actionWithHandler:^(UIAction *__unused action) {
+        [weakNav dismissViewControllerAnimated:YES completion:nil];
+    }];
+    return item;
+}
+
+void DumPresentAdvancedFile(UIViewController *host, NSString *path)
+{
+    if (!host || !path.length) return;
+    UIViewController *placeholder = [UIViewController new];
+    placeholder.title = @"Advanced Viewer";
+    placeholder.view.backgroundColor = UIColor.blackColor;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:placeholder];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    placeholder.navigationItem.leftBarButtonItem = DumCloseBarButton(nav);
+    wq_open_file(nav, path, NO, WQOpenAuto);
+    [host presentViewController:nav animated:YES completion:nil];
+}
+
+void DumPresentAdvancedBrowser(UIViewController *host, NSString *path)
+{
+    if (!host || !path.length) return;
+    WQDirViewController *dir = [[WQDirViewController alloc] initWithPath:path title:path.lastPathComponent.length ? path.lastPathComponent : @"/"];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:dir];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    dir.navigationItem.leftBarButtonItem = DumCloseBarButton(nav);
+    [host presentViewController:nav animated:YES completion:nil];
+}
+
+void DumPresentAdvancedSettings(UIViewController *host)
+{
+    if (!host) return;
+    WQPrismSettingsViewController *settings = [WQPrismSettingsViewController new];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settings];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    settings.navigationItem.leftBarButtonItem = DumCloseBarButton(nav);
+    if (nav.sheetPresentationController) {
+        nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.largeDetent];
+        nav.sheetPresentationController.prefersGrabberVisible = YES;
+        nav.sheetPresentationController.preferredCornerRadius = 30;
+    }
+    [host presentViewController:nav animated:YES completion:nil];
+}
+
+void DumPresentRecentlyDeleted(UIViewController *host)
+{
+    if (!host) return;
+    WQRecentlyDeletedViewController *recent = [WQRecentlyDeletedViewController new];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:recent];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    recent.navigationItem.leftBarButtonItem = DumCloseBarButton(nav);
+    if (nav.sheetPresentationController) {
+        nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.largeDetent];
+        nav.sheetPresentationController.prefersGrabberVisible = YES;
+        nav.sheetPresentationController.preferredCornerRadius = 30;
+    }
+    [host presentViewController:nav animated:YES completion:nil];
+}
+
+void DumPresentHotdogSetup(UIViewController *host)
+{
+    if (!host) return;
+    wq_setup_hotdog_carrier(host, nil, ^{});
 }

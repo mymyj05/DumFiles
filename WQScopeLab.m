@@ -2,15 +2,16 @@
 //  WQScopeLab.m
 //  Dum Files
 //
-//  The Scope Lab runs a deliberately small, reversible probe against a path:
-//  it asks worse_query for a sandbox extension, lists or reads the target,
-//  creates one uniquely named temporary file, reads it back, and removes it.
-//  Nothing already at the target is modified.
+//  A reversible read/write probe. It asks the configured escape (hotd0g
+//  first, worse_query as fallback) for a sandbox extension, lists or reads
+//  the target, creates one uniquely named temporary file, reads it back and
+//  unlinks it. Existing files are never touched.
 //
 
 #import "WQScopeLab.h"
+#import "DumDesign.h"
 #import "WQAccess.h"
-#import "WQDumUI.h"
+#import "WQHotdog.h"
 #import "WQLocalization.h"
 
 #import <errno.h>
@@ -34,62 +35,18 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
 @implementation WQScopeResult
 @end
 
-#pragma mark - Glass card
-
-@interface WQScopeGlassView : UIView
-@property (nonatomic, readonly) UIView *contentView;
-- (instancetype)initWithRadius:(CGFloat)radius;
-@end
-
-@implementation WQScopeGlassView {
-    UIVisualEffectView *_effect;
-}
-
-- (instancetype)initWithRadius:(CGFloat)radius
-{
-    if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    self.translatesAutoresizingMaskIntoConstraints = NO;
-    self.layer.cornerRadius = radius;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.clipsToBounds = YES;
-    self.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.06];
-
-    _effect = [[UIVisualEffectView alloc] initWithEffect:WQDumGlassEffect()];
-    _effect.translatesAutoresizingMaskIntoConstraints = NO;
-    _effect.userInteractionEnabled = NO;
-    [self addSubview:_effect];
-
-    _contentView = [UIView new];
-    _contentView.translatesAutoresizingMaskIntoConstraints = NO;
-    _contentView.backgroundColor = UIColor.clearColor;
-    [self addSubview:_contentView];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [_effect.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [_effect.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [_effect.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [_effect.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [_contentView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [_contentView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [_contentView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [_contentView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-    ]];
-    return self;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 3.0;
-    self.layer.borderWidth = 1.0 / scale;
-    self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.20].CGColor;
-}
-
-@end
-
-#pragma mark - Scope Lab
-
 @interface WQScopeLabViewController () <UITextFieldDelegate>
+- (void)buildHeader;
+- (void)buildTarget;
+- (void)buildResults;
+- (void)refreshRoute;
+- (void)updateRunButton;
+- (void)pathChanged;
+- (void)runTest;
+- (void)showResults:(NSArray *)results;
+- (UIView *)rowForResult:(WQScopeResult *)result;
+- (UIButton *)pillButton:(NSString *)title tone:(UIColor *)tone action:(UIAction *)action;
+- (void)setPath:(NSString *)path;
 @end
 
 @implementation WQScopeLabViewController {
@@ -97,246 +54,239 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     UIStackView *_stack;
     UITextField *_pathField;
     UIButton *_runButton;
-    UIActivityIndicatorView *_spinner;
     UILabel *_summaryLabel;
+    UILabel *_routeLabel;
     UIStackView *_resultsStack;
-    NSArray<WQScopeResult *> *_lastResults;
+    UIActivityIndicatorView *_spinner;
     BOOL _running;
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQLocalizedNullable(@"Scope Lab");
-    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.view.backgroundColor = UIColor.clearColor;
+
+    DumAuroraView *aurora = [[DumAuroraView alloc] initWithFrame:CGRectZero];
+    [self.view addSubview:aurora];
+    [NSLayoutConstraint activateConstraints:@[
+        [aurora.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [aurora.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [aurora.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [aurora.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+    ]];
 
     _scroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.alwaysBounceVertical = YES;
     _scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.view addSubview:_scroll];
-
     _stack = [[UIStackView alloc] initWithFrame:CGRectZero];
     _stack.translatesAutoresizingMaskIntoConstraints = NO;
     _stack.axis = UILayoutConstraintAxisVertical;
     _stack.alignment = UIStackViewAlignmentFill;
-    _stack.spacing = 14;
+    _stack.spacing = 16;
     [_scroll addSubview:_stack];
-
     [NSLayoutConstraint activateConstraints:@[
-        [_scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [_scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
         [_scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         [_scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_stack.topAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.topAnchor constant:16],
-        [_stack.bottomAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.bottomAnchor constant:-24],
+        [_stack.topAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.topAnchor constant:10],
+        [_stack.bottomAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.bottomAnchor constant:-110],
         [_stack.leadingAnchor constraintEqualToAnchor:_scroll.frameLayoutGuide.leadingAnchor constant:16],
         [_stack.trailingAnchor constraintEqualToAnchor:_scroll.frameLayoutGuide.trailingAnchor constant:-16],
     ]];
 
-    [self buildHero];
-    [self buildTargetCard];
-    [self buildResultsCard];
+    [self buildHeader];
+    [self buildTarget];
+    [self buildResults];
 
-    NSString *group = wq_app_group();
-    NSString *container = nil;
-    if (group.length)
-        container = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group].path;
-    _pathField.text = container.length ? container : NSHomeDirectory();
-    [self updateRunButton];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *group = wq_app_group();
+        NSURL *url = group.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *start = url.path ?: NSHomeDirectory();
+            _pathField.text = start;
+            [self updateRunButton];
+        });
+    });
+    [self refreshRoute];
 }
 
-- (void)viewDidLayoutSubviews
+- (void)buildHeader
 {
-    [super viewDidLayoutSubviews];
-    _scroll.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);
-}
+    UIStackView *titleStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+    titleStack.axis = UILayoutConstraintAxisVertical;
+    titleStack.spacing = 5;
+    [titleStack addArrangedSubview:DumMicro(@"SCOPE // PROBE")];
+    UILabel *title = DumLabel(WQLocalizedNullable(@"Read / Write Scope Lab"), DumDisplay(30.0, UIFontWeightBold), DumText());
+    title.numberOfLines = 2;
+    [titleStack addArrangedSubview:title];
+    [titleStack addArrangedSubview:DumLabel(@"hotd0g extension → list → write → read back → unlink",
+                                            DumMono(9.2, UIFontWeightMedium), DumTextDim())];
+    [_stack addArrangedSubview:titleStack];
 
-- (UILabel *)label:(NSString *)text font:(UIFont *)font color:(UIColor *)color
-{
-    UILabel *label = [UILabel new];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.text = text;
-    label.numberOfLines = 0;
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    return label;
-}
-
-- (UIButton *)buttonWithTitle:(NSString *)title image:(NSString *)symbol primary:(BOOL)primary
-{
-    UIButtonConfiguration *cfg = primary ? [UIButtonConfiguration filledButtonConfiguration]
-                                         : [UIButtonConfiguration tintedButtonConfiguration];
-    cfg.title = title;
-    if (symbol.length) {
-        cfg.image = [UIImage systemImageNamed:symbol];
-        cfg.imagePadding = 6;
-    }
-    cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    cfg.buttonSize = UIButtonConfigurationSizeMedium;
-    UIButton *button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    if (primary) button.tintColor = WQDumAccentColor();
-    return button;
-}
-
-- (void)buildHero
-{
-    WQScopeGlassView *glass = [[WQScopeGlassView alloc] initWithRadius:28];
-    UIStackView *row = [[UIStackView alloc] initWithFrame:CGRectZero];
-    row.axis = UILayoutConstraintAxisHorizontal;
-    row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = 14;
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UIView *tile = [UIView new];
-    tile.translatesAutoresizingMaskIntoConstraints = NO;
-    tile.layer.cornerRadius = 18;
-    tile.layer.cornerCurve = kCACornerCurveContinuous;
-    tile.backgroundColor = [WQDumAccentColor() colorWithAlphaComponent:0.20];
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checklist"]];
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.tintColor = WQDumAccentColor();
-    [tile addSubview:icon];
+    DumGlassView *signal = [[DumGlassView alloc] initWithRadius:20];
+    _routeLabel = DumLabel(@"", DumMono(9.2, UIFontWeightMedium), DumTextDim());
+    _routeLabel.numberOfLines = 2;
+    _routeLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [_routeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
+    [_routeLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *signalRow = [[UIStackView alloc] initWithArrangedSubviews:@[DumMicro(@"LINK"), _routeLabel]];
+    signalRow.axis = UILayoutConstraintAxisHorizontal;
+    signalRow.alignment = UIStackViewAlignmentCenter;
+    signalRow.spacing = 10;
+    signalRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [signal.contentView addSubview:signalRow];
     [NSLayoutConstraint activateConstraints:@[
-        [tile.widthAnchor constraintEqualToConstant:62],
-        [tile.heightAnchor constraintEqualToConstant:62],
-        [icon.centerXAnchor constraintEqualToAnchor:tile.centerXAnchor],
-        [icon.centerYAnchor constraintEqualToAnchor:tile.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:30],
-        [icon.heightAnchor constraintEqualToConstant:30],
+        [signalRow.topAnchor constraintEqualToAnchor:signal.contentView.topAnchor constant:10],
+        [signalRow.bottomAnchor constraintEqualToAnchor:signal.contentView.bottomAnchor constant:-10],
+        [signalRow.leadingAnchor constraintEqualToAnchor:signal.contentView.leadingAnchor constant:14],
+        [signalRow.trailingAnchor constraintEqualToAnchor:signal.contentView.trailingAnchor constant:-14],
     ]];
-
-    UIStackView *text = [[UIStackView alloc] initWithFrame:CGRectZero];
-    text.axis = UILayoutConstraintAxisVertical;
-    text.spacing = 4;
-    [text addArrangedSubview:[self label:@"Read / Write Scope Lab"
-                                    font:[UIFont preferredFontForTextStyle:UIFontTextStyleTitle3]
-                                   color:UIColor.labelColor]];
-    [text addArrangedSubview:[self label:@"Ask worse_query for an extension, then verify listing, reading, writing and cleanup without touching existing files."
-                                    font:[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]
-                                   color:UIColor.secondaryLabelColor]];
-
-    [row addArrangedSubview:tile];
-    [row addArrangedSubview:text];
-    [text setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [glass.contentView addSubview:row];
-    [NSLayoutConstraint activateConstraints:@[
-        [row.topAnchor constraintEqualToAnchor:glass.contentView.topAnchor constant:16],
-        [row.bottomAnchor constraintEqualToAnchor:glass.contentView.bottomAnchor constant:-16],
-        [row.leadingAnchor constraintEqualToAnchor:glass.contentView.leadingAnchor constant:16],
-        [row.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-16],
-    ]];
-    [_stack addArrangedSubview:glass];
+    [_stack addArrangedSubview:signal];
 }
 
-- (void)buildTargetCard
+- (void)buildTarget
 {
-    WQScopeGlassView *glass = [[WQScopeGlassView alloc] initWithRadius:24];
+    DumGlassView *card = [[DumGlassView alloc] initWithRadius:28];
     UIStackView *content = [[UIStackView alloc] initWithFrame:CGRectZero];
     content.axis = UILayoutConstraintAxisVertical;
     content.spacing = 10;
     content.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addArrangedSubview:DumMicro(@"TARGET // PATH")];
 
-    [content addArrangedSubview:[self label:WQLocalizedNullable(@"Target path")
-                                       font:[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]
-                                      color:UIColor.labelColor]];
-
-    _pathField = [[UITextField alloc] initWithFrame:CGRectZero];
+    _pathField = [UITextField new];
     _pathField.translatesAutoresizingMaskIntoConstraints = NO;
-    _pathField.borderStyle = UITextBorderStyleRoundedRect;
-    _pathField.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.10];
-    _pathField.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
-    _pathField.textColor = UIColor.labelColor;
-    _pathField.tintColor = WQDumAccentColor();
-    _pathField.placeholder = @"/private/var/mobile/Containers/Data/Application/…";
+    _pathField.backgroundColor = [DumSurface() colorWithAlphaComponent:0.62];
+    _pathField.layer.cornerRadius = 15;
+    _pathField.layer.cornerCurve = kCACornerCurveContinuous;
+    _pathField.layer.borderColor = DumStroke().CGColor;
+    _pathField.layer.borderWidth = 0.8;
+    _pathField.textColor = DumText();
+    _pathField.tintColor = DumMint();
+    _pathField.font = DumMono(11.0, UIFontWeightMedium);
     _pathField.autocapitalizationType = UITextAutocapitalizationTypeNone;
     _pathField.autocorrectionType = UITextAutocorrectionTypeNo;
     _pathField.spellCheckingType = UITextSpellCheckingTypeNo;
-    _pathField.returnKeyType = UIReturnKeyGo;
     _pathField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    _pathField.returnKeyType = UIReturnKeyGo;
     _pathField.delegate = self;
+    UIView *pad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 1)];
+    _pathField.leftView = pad;
+    _pathField.leftViewMode = UITextFieldViewModeAlways;
+    _pathField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"/private/var/mobile/Containers/…" attributes:@{
+        NSFontAttributeName: DumMono(10.5, UIFontWeightMedium),
+        NSForegroundColorAttributeName: [DumTextDim() colorWithAlphaComponent:0.7],
+    }];
     [_pathField addTarget:self action:@selector(pathChanged) forControlEvents:UIControlEventEditingChanged];
+    [_pathField.heightAnchor constraintEqualToConstant:44].active = YES;
     [content addArrangedSubview:_pathField];
 
     UIStackView *presets = [[UIStackView alloc] initWithFrame:CGRectZero];
     presets.axis = UILayoutConstraintAxisHorizontal;
     presets.spacing = 8;
     presets.distribution = UIStackViewDistributionFillEqually;
-
-    UIButton *sandbox = [self buttonWithTitle:WQLocalizedNullable(@"Sandbox") image:@"" primary:NO];
-    [sandbox addAction:[UIAction actionWithHandler:^(UIAction *__unused action) {
+    UIButton *sandbox = [self pillButton:@"Sandbox" tone:DumIon() action:^(UIAction *__unused a) {
         [self setPath:NSHomeDirectory()];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    UIButton *group = [self buttonWithTitle:WQLocalizedNullable(@"App Group") image:@"" primary:NO];
-    [group addAction:[UIAction actionWithHandler:^(UIAction *__unused action) {
+    }];
+    UIButton *group = [self pillButton:@"App Group" tone:DumViolet() action:^(UIAction *__unused a) {
         NSString *g = wq_app_group();
-        NSString *url = g.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:g].path : nil;
-        if (url.length) [self setPath:url];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    UIButton *clear = [self buttonWithTitle:WQLocalizedNullable(@"Clear") image:@"" primary:NO];
-    [clear addAction:[UIAction actionWithHandler:^(UIAction *__unused action) {
+        NSString *p = g.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:g].path : nil;
+        if (p.length) [self setPath:p];
+    }];
+    UIButton *clear = [self pillButton:@"Clear" tone:DumTextDim() action:^(UIAction *__unused a) {
         [self setPath:@""];
-    }] forControlEvents:UIControlEventTouchUpInside];
+    }];
     [presets addArrangedSubview:sandbox];
     [presets addArrangedSubview:group];
     [presets addArrangedSubview:clear];
     [content addArrangedSubview:presets];
 
-    _runButton = [self buttonWithTitle:WQLocalizedNullable(@"Run Scope Test") image:@"play.fill" primary:YES];
-    [_runButton addAction:[UIAction actionWithHandler:^(UIAction *__unused action) {
-        [self runTest];
-    }] forControlEvents:UIControlEventTouchUpInside];
+    UIButtonConfiguration *runCfg = [UIButtonConfiguration filledButtonConfiguration];
+    runCfg.title = WQLocalizedNullable(@"Run Scope Test");
+    runCfg.image = [UIImage systemImageNamed:@"play.fill"];
+    runCfg.imagePadding = 6;
+    runCfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    runCfg.baseBackgroundColor = DumMint();
+    runCfg.baseForegroundColor = DumInk();
+    _runButton = [UIButton buttonWithConfiguration:runCfg primaryAction:nil];
+    [_runButton addTarget:self action:@selector(runTest) forControlEvents:UIControlEventTouchUpInside];
+    [_runButton.heightAnchor constraintEqualToConstant:48].active = YES;
     [content addArrangedSubview:_runButton];
 
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _spinner.hidesWhenStopped = YES;
-    _spinner.color = WQDumAccentColor();
-    _spinner.translatesAutoresizingMaskIntoConstraints = NO;
-
-    _summaryLabel = [self label:WQLocalizedNullable(@"Each run creates one temporary file, reads it back and removes it. The result below is a snapshot of the current sandbox scope.")
-                            font:[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1]
-                           color:UIColor.secondaryLabelColor];
+    _summaryLabel = DumLabel(WQLocalizedNullable(@"Each run creates one temporary file, reads it back and removes it. The result below is a snapshot of the current sandbox scope."),
+                            DumMono(9.0, UIFontWeightMedium), DumTextDim());
+    _summaryLabel.numberOfLines = 0;
     [content addArrangedSubview:_summaryLabel];
 
-    [glass.contentView addSubview:content];
-    [glass.contentView addSubview:_spinner];
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    _spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    _spinner.hidesWhenStopped = YES;
+    _spinner.color = DumMint();
+    [card.contentView addSubview:content];
+    [card.contentView addSubview:_spinner];
     [NSLayoutConstraint activateConstraints:@[
-        [content.topAnchor constraintEqualToAnchor:glass.contentView.topAnchor constant:16],
-        [content.bottomAnchor constraintEqualToAnchor:glass.contentView.bottomAnchor constant:-16],
-        [content.leadingAnchor constraintEqualToAnchor:glass.contentView.leadingAnchor constant:16],
-        [content.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-16],
-        [_spinner.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-18],
-        [_spinner.topAnchor constraintEqualToAnchor:glass.contentView.topAnchor constant:18],
+        [content.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:16],
+        [content.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16],
+        [content.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:16],
+        [content.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-16],
+        [_spinner.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-16],
+        [_spinner.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:16],
     ]];
-    [_stack addArrangedSubview:glass];
+    [_stack addArrangedSubview:card];
 }
 
-- (void)buildResultsCard
+- (void)buildResults
 {
-    WQScopeGlassView *glass = [[WQScopeGlassView alloc] initWithRadius:24];
+    DumGlassView *card = [[DumGlassView alloc] initWithRadius:28];
     _resultsStack = [[UIStackView alloc] initWithFrame:CGRectZero];
     _resultsStack.axis = UILayoutConstraintAxisVertical;
     _resultsStack.spacing = 12;
     _resultsStack.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [_resultsStack addArrangedSubview:[self label:WQLocalizedNullable(@"Results")
-                                              font:[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]
-                                             color:UIColor.labelColor]];
-    [_resultsStack addArrangedSubview:[self label:WQLocalizedNullable(@"No probe has run yet.")
-                                              font:[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]
-                                             color:UIColor.secondaryLabelColor]];
-
-    [glass.contentView addSubview:_resultsStack];
+    [_resultsStack addArrangedSubview:DumMicro(@"RESULT // PROBE")];
+    [_resultsStack addArrangedSubview:DumLabel(WQLocalizedNullable(@"No probe has run yet."), DumMono(9.5, UIFontWeightMedium), DumTextDim())];
+    [card.contentView addSubview:_resultsStack];
     [NSLayoutConstraint activateConstraints:@[
-        [_resultsStack.topAnchor constraintEqualToAnchor:glass.contentView.topAnchor constant:16],
-        [_resultsStack.bottomAnchor constraintEqualToAnchor:glass.contentView.bottomAnchor constant:-16],
-        [_resultsStack.leadingAnchor constraintEqualToAnchor:glass.contentView.leadingAnchor constant:16],
-        [_resultsStack.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-16],
+        [_resultsStack.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:16],
+        [_resultsStack.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16],
+        [_resultsStack.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:16],
+        [_resultsStack.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-16],
     ]];
-    [_stack addArrangedSubview:glass];
+    [_stack addArrangedSubview:card];
+}
+
+- (UIButton *)pillButton:(NSString *)title tone:(UIColor *)tone action:(UIAction *)action
+{
+    UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+    cfg.title = title;
+    cfg.contentInsets = NSDirectionalEdgeInsetsMake(8, 8, 8, 8);
+    cfg.baseForegroundColor = tone;
+    cfg.background.backgroundColor = [tone colorWithAlphaComponent:0.12];
+    cfg.background.cornerRadius = 15;
+    cfg.titleTextAttributesTransformer = ^NSAttributedString *(NSAttributedString *incoming) {
+        NSMutableAttributedString *out = [incoming mutableCopy];
+        [out addAttribute:NSFontAttributeName value:DumMono(9.5, UIFontWeightSemibold) range:NSMakeRange(0, out.length)];
+        return out;
+    };
+    return [UIButton buttonWithConfiguration:cfg primaryAction:action];
+}
+
+- (void)refreshRoute
+{
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *group = wq_app_group();
+        BOOL hotdog = wq_hotdog_available();
+        BOOL worse = wq_worse_query_available();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (hotdog) strongSelf->_routeLabel.text = [NSString stringWithFormat:@"hotd0g preferred · %@", group.length ? group : @"no app group"];
+            else if (worse) strongSelf->_routeLabel.text = @"worse_query fallback";
+            else strongSelf->_routeLabel.text = @"no sandbox route";
+        });
+    });
 }
 
 - (void)setPath:(NSString *)path
@@ -354,6 +304,7 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
 {
     NSString *path = [_pathField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     _runButton.enabled = !_running && [path hasPrefix:@"/"];
+    _runButton.alpha = _runButton.enabled ? 1.0 : 0.45;
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)__unused textField
@@ -364,18 +315,10 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
 
 - (BOOL)pathIsInsideMobileContainers:(NSString *)path
 {
-    // Keep the write probe inside the trees the escape is documented to reach.
-    NSArray<NSString *> *roots = @[
-        @"/private/var/mobile",
-        @"/private/var/containers",
-        @"/var/mobile",
-        @"/var/containers",
-    ];
+    NSArray<NSString *> *roots = @[@"/private/var/mobile", @"/private/var/containers", @"/var/mobile", @"/var/containers"];
     NSString *standard = path.stringByStandardizingPath;
-    for (NSString *root in roots) {
-        if ([standard isEqualToString:root] || [standard hasPrefix:[root stringByAppendingString:@"/"]])
-            return YES;
-    }
+    for (NSString *root in roots)
+        if ([standard isEqualToString:root] || [standard hasPrefix:[root stringByAppendingString:@"/"]]) return YES;
     return NO;
 }
 
@@ -398,9 +341,8 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
         [self showResults:@[[self result:@"Target" detail:WQLocalizedNullable(@"The write probe is limited to /private/var/mobile and /private/var/containers.") state:WQScopeStateSkip]]];
         return;
     }
-
     _running = YES;
-    _runButton.enabled = NO;
+    [self updateRunButton];
     [_spinner startAnimating];
     _summaryLabel.text = WQLocalizedNullable(@"Probing the extension, the target, and a temporary file…");
     [_pathField resignFirstResponder];
@@ -427,20 +369,9 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     return result;
 }
 
-- (WQScopeResult *)pass:(NSString *)title detail:(NSString *)detail
-{
-    return [self result:title detail:detail state:WQScopeStatePass];
-}
-
-- (WQScopeResult *)fail:(NSString *)title detail:(NSString *)detail
-{
-    return [self result:title detail:detail state:WQScopeStateFail];
-}
-
-- (WQScopeResult *)skip:(NSString *)title detail:(NSString *)detail
-{
-    return [self result:title detail:detail state:WQScopeStateSkip];
-}
+- (WQScopeResult *)pass:(NSString *)title detail:(NSString *)detail { return [self result:title detail:detail state:WQScopeStatePass]; }
+- (WQScopeResult *)fail:(NSString *)title detail:(NSString *)detail { return [self result:title detail:detail state:WQScopeStateFail]; }
+- (WQScopeResult *)skip:(NSString *)title detail:(NSString *)detail { return [self result:title detail:detail state:WQScopeStateSkip]; }
 
 - (NSArray<WQScopeResult *> *)performProbe:(NSString *)target
 {
@@ -454,17 +385,12 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
 
     if (!statOK) {
         [results addObject:[self fail:WQLocalizedNullable(@"Target")
-                                detail:[NSString stringWithFormat:@"%@: %@",
-                                        WQLocalizedNullable(@"Cannot stat the path"), [self describeError:nil number:statErrno]]]];
+                                detail:[NSString stringWithFormat:@"%@: %@", WQLocalizedNullable(@"Cannot stat the path"), [self describeError:nil number:statErrno]]]];
         return results;
     }
     [results addObject:[self pass:WQLocalizedNullable(@"Target")
-                            detail:[NSString stringWithFormat:@"%@%@ · %lld B",
-                                    target, isDirectory ? @" · 📁" : (isRegular ? @" · 📄" : @""),
-                                    (long long)st.st_size]]];
+                            detail:[NSString stringWithFormat:@"%@%@ · %lld B", target, isDirectory ? @" · 📁" : (isRegular ? @" · 📄" : @""), (long long)st.st_size]]];
 
-    // The grant is what makes the target reachable when the plain call is
-    // refused. It is cached and also repaired by WQAccess on a bad cache.
     BOOL granted = wq_grant(target);
     if (!granted) wq_grant(target.stringByDeletingLastPathComponent);
     [results addObject:[self pass:WQLocalizedNullable(@"Sandbox extension")
@@ -478,89 +404,61 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
             NSArray<NSString *> *sample = [entries sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
             NSString *preview = sample.count ? [[sample subarrayWithRange:NSMakeRange(0, MIN(sample.count, (NSUInteger)5))] componentsJoinedByString:@", "] : @"(empty)";
             [results addObject:[self pass:WQLocalizedNullable(@"Read directory")
-                                    detail:[NSString stringWithFormat:@"%lu %@ · %@",
-                                            (unsigned long)entries.count, WQLocalizedNullable(@"items"), preview]]];
+                                    detail:[NSString stringWithFormat:@"%lu %@ · %@", (unsigned long)entries.count, WQLocalizedNullable(@"items"), preview]]];
         } else {
-            [results addObject:[self fail:WQLocalizedNullable(@"Read directory")
-                                    detail:[self describeError:error number:errno]]];
+            [results addObject:[self fail:WQLocalizedNullable(@"Read directory") detail:[self describeError:error number:errno]]];
         }
     } else if (isRegular) {
         error = nil;
         NSData *data = wq_read(target, 4096, &error);
-        if (data) {
-            [results addObject:[self pass:WQLocalizedNullable(@"Read file")
-                                    detail:[NSString stringWithFormat:@"%lu B", (unsigned long)data.length]]];
-        } else {
-            [results addObject:[self fail:WQLocalizedNullable(@"Read file")
-                                    detail:[self describeError:error number:errno]]];
-        }
+        if (data) [results addObject:[self pass:WQLocalizedNullable(@"Read file") detail:[NSString stringWithFormat:@"%lu B", (unsigned long)data.length]]];
+        else [results addObject:[self fail:WQLocalizedNullable(@"Read file") detail:[self describeError:error number:errno]]];
     } else {
-        [results addObject:[self skip:WQLocalizedNullable(@"Read target")
-                                detail:WQLocalizedNullable(@"Target is neither a regular file nor a directory.")]];
+        [results addObject:[self skip:WQLocalizedNullable(@"Read target") detail:WQLocalizedNullable(@"Target is neither a regular file nor a directory.")]];
     }
 
     NSString *probeDir = isDirectory ? target : target.stringByDeletingLastPathComponent;
     NSString *probeName = [NSString stringWithFormat:@"dumfiles-scope-%d-%@.tmp", getpid(), [NSUUID UUID].UUIDString];
     NSString *probePath = [probeDir stringByAppendingPathComponent:probeName];
-    NSData *payload = [@"Dum Files scope probe: read/write OK\n" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *payload = [@"Dum Files scope probe: hotd0g / worse_query read/write OK\n" dataUsingEncoding:NSUTF8StringEncoding];
 
     error = nil;
     BOOL created = wq_create_file(probePath, payload, &error);
     if (!created) {
-        [results addObject:[self fail:WQLocalizedNullable(@"Write")
-                                detail:[self describeError:error number:errno]]];
+        [results addObject:[self fail:WQLocalizedNullable(@"Write") detail:[self describeError:error number:errno]]];
     } else {
-        [results addObject:[self pass:WQLocalizedNullable(@"Write")
-                                detail:[NSString stringWithFormat:@"%@ (%lu B)",
-                                        probeName, (unsigned long)payload.length]]];
+        [results addObject:[self pass:WQLocalizedNullable(@"Write") detail:[NSString stringWithFormat:@"%@ (%lu B)", probeName, (unsigned long)payload.length]]];
         error = nil;
         NSData *readback = wq_read(probePath, 1024, &error);
-        if (readback && [readback isEqualToData:payload]) {
-            [results addObject:[self pass:WQLocalizedNullable(@"Read back")
-                                    detail:WQLocalizedNullable(@"The temporary file matches the probe payload.")]];
-        } else {
-            [results addObject:[self fail:WQLocalizedNullable(@"Read back")
-                                    detail:readback ? WQLocalizedNullable(@"The read-back bytes did not match.")
-                                                    : [self describeError:error number:errno]]];
-        }
-        error = nil;
-        // unlink, not wq_delete: a probe file must not create a permanent
-        // backup entry in the app's backup store.
+        if (readback && [readback isEqualToData:payload])
+            [results addObject:[self pass:WQLocalizedNullable(@"Read back") detail:WQLocalizedNullable(@"The temporary file matches the probe payload.")]];
+        else
+            [results addObject:[self fail:WQLocalizedNullable(@"Read back") detail:readback ? WQLocalizedNullable(@"The read-back bytes did not match.") : [self describeError:error number:errno]]];
         BOOL removed = unlink(probePath.fileSystemRepresentation) == 0;
-        if (removed) {
-            [results addObject:[self pass:WQLocalizedNullable(@"Cleanup")
-                                    detail:WQLocalizedNullable(@"The temporary file was removed.")]];
-        } else {
-            [results addObject:[self fail:WQLocalizedNullable(@"Cleanup")
-                                    detail:[NSString stringWithFormat:@"%@ — %@",
-                                            WQLocalizedNullable(@"Remove this file manually:"), probePath]]];
-        }
+        if (removed)
+            [results addObject:[self pass:WQLocalizedNullable(@"Cleanup") detail:WQLocalizedNullable(@"The temporary file was removed.")]];
+        else
+            [results addObject:[self fail:WQLocalizedNullable(@"Cleanup") detail:[NSString stringWithFormat:@"%@ — %@", WQLocalizedNullable(@"Remove this file manually:"), probePath]]];
     }
     return results;
 }
 
 - (void)showResults:(NSArray<WQScopeResult *> *)results
 {
-    _lastResults = results;
     for (UIView *view in _resultsStack.arrangedSubviews) {
         [_resultsStack removeArrangedSubview:view];
         [view removeFromSuperview];
     }
-    [_resultsStack addArrangedSubview:[self label:WQLocalizedNullable(@"Results")
-                                              font:[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]
-                                             color:UIColor.labelColor]];
-
+    [_resultsStack addArrangedSubview:DumMicro(@"RESULT // PROBE")];
     NSUInteger passes = 0, fails = 0;
     for (WQScopeResult *result in results) {
         if (result.state == WQScopeStatePass) passes++;
         else if (result.state == WQScopeStateFail) fails++;
         [_resultsStack addArrangedSubview:[self rowForResult:result]];
     }
-
-    NSString *summary = fails == 0
-        ? [NSString stringWithFormat:@"%@ · %lu %@", WQLocalizedNullable(@"All checks passed"), (unsigned long)passes, WQLocalizedNullable(@"passed")]
-        : [NSString stringWithFormat:@"%@ · %lu %@ · %lu %@", WQLocalizedNullable(@"Scope probe finished"),
-           (unsigned long)passes, WQLocalizedNullable(@"passed"), (unsigned long)fails, WQLocalizedNullable(@"failed")];
+    NSString *summary;
+    if (fails == 0) summary = [NSString stringWithFormat:@"%@ · %lu %@", WQLocalizedNullable(@"All checks passed"), (unsigned long)passes, WQLocalizedNullable(@"passed")];
+    else summary = [NSString stringWithFormat:@"%@ · %lu %@ · %lu %@", WQLocalizedNullable(@"Scope probe finished"), (unsigned long)passes, WQLocalizedNullable(@"passed"), (unsigned long)fails, WQLocalizedNullable(@"failed")];
     _summaryLabel.text = summary;
     [self updateRunButton];
 }
@@ -571,14 +469,12 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     row.axis = UILayoutConstraintAxisHorizontal;
     row.spacing = 10;
     row.alignment = UIStackViewAlignmentTop;
-
     NSString *symbol = result.state == WQScopeStatePass ? @"checkmark.circle.fill"
                     : result.state == WQScopeStateFail ? @"xmark.octagon.fill"
-                    : result.state == WQScopeStateSkip ? @"minus.circle.fill"
-                    : @"info.circle.fill";
-    UIColor *color = result.state == WQScopeStatePass ? UIColor.systemGreenColor
-                  : result.state == WQScopeStateFail ? UIColor.systemRedColor
-                  : UIColor.secondaryLabelColor;
+                    : result.state == WQScopeStateSkip ? @"minus.circle.fill" : @"info.circle.fill";
+    UIColor *color = result.state == WQScopeStatePass ? DumMint()
+                  : result.state == WQScopeStateFail ? [UIColor colorWithRed:1.0 green:0.36 blue:0.42 alpha:1.0]
+                  : DumTextDim();
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
     icon.tintColor = color;
@@ -587,17 +483,11 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
         [icon.widthAnchor constraintEqualToConstant:18],
         [icon.heightAnchor constraintEqualToConstant:18],
     ]];
-
     UIStackView *text = [[UIStackView alloc] initWithFrame:CGRectZero];
     text.axis = UILayoutConstraintAxisVertical;
     text.spacing = 1;
-    [text addArrangedSubview:[self label:result.title
-                                    font:[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]
-                                   color:UIColor.labelColor]];
-    [text addArrangedSubview:[self label:result.detail
-                                    font:[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular]
-                                   color:UIColor.secondaryLabelColor]];
-
+    [text addArrangedSubview:DumLabel(result.title, DumDisplay(13.5, UIFontWeightSemibold), DumText())];
+    [text addArrangedSubview:DumLabel(result.detail, DumMono(9.0, UIFontWeightMedium), DumTextDim())];
     [row addArrangedSubview:icon];
     [row addArrangedSubview:text];
     [text setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];

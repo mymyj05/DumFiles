@@ -39,10 +39,10 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Dum Files 1.0.0
+          tag_name: v1.1.0
+          name: Dum Files 1.1.0
           body: |
-            Dum Files 1.0.0 for iOS — liquid glass file manager with a read/write Scope Lab, built on worse_query.
+            Dum Files 1.1.0 — original Dum design language, Filza-like file browser, hotd0g-first access, custom Apps/Cache/Vault/Scope screens.
 
             The IPA is ad-hoc signed with the App Group entitlement `group.com.dumfiles.app`.
             Re-sign it with AltStore, SideStore, Impactor, Sideloadly (paid account) or another signer that keeps the App Group.
