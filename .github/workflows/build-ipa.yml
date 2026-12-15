@@ -1,0 +1,49 @@
+name: Build Dum Files IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build Dum Files IPA
+        run: |
+          chmod +x build.sh
+          WQ_SKIP_PREFLIGHT=1 ./build.sh
+          ls -lh DumFiles.ipa
+          shasum -a 256 DumFiles.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DumFiles-ipa
+          path: DumFiles.ipa
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Dum Files 1.0.0
+          body: |
+            Dum Files 1.0.0 for iOS — liquid glass file manager with a read/write Scope Lab, built on worse_query.
+
+            The IPA is ad-hoc signed with the App Group entitlement `group.com.dumfiles.app`.
+            Re-sign it with AltStore, SideStore, Impactor, Sideloadly (paid account) or another signer that keeps the App Group.
+          files: DumFiles.ipa
