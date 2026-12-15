@@ -53,7 +53,6 @@ NSString *DumHexColor(NSString *tone);
 /// One item in the floating dock.
 @interface DumDockButton : UIControl
 - (instancetype)initWithTitle:(NSString *)title symbol:(NSString *)symbol;
-@property (nonatomic, assign, getter=isSelected) BOOL selected;
 @end
 
 /// A horizontal glass row: icon tile, title, mono subtitle, chevron.

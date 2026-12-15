@@ -505,7 +505,7 @@ UILabel *DumMicro(NSString *text)
 
 - (void)setSelected:(BOOL)selected
 {
-    _selected = selected;
+    [super setSelected:selected];
     _pill.hidden = !selected;
     _icon.tintColor = selected ? DumMint() : DumTextDim();
     _label.textColor = selected ? DumText() : DumTextDim();

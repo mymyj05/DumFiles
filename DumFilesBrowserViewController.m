@@ -204,7 +204,7 @@ static NSString *DumFileSymbol(NSString *name, BOOL isDirectory, BOOL isLink, NS
 
 #pragma mark - Browser
 
-@interface DumFilesBrowserViewController ()
+@interface DumFilesBrowserViewController () <UITableViewDataSource, UITableViewDelegate>
 - (void)buildHeader;
 - (void)buildPanel;
 - (void)buildSelectionBar;
@@ -700,9 +700,9 @@ static NSString *DumFileSymbol(NSString *name, BOOL isDirectory, BOOL isLink, NS
         cfg.baseForegroundColor = current ? DumMint() : DumTextDim();
         cfg.background.backgroundColor = current ? [DumMint() colorWithAlphaComponent:0.14] : [DumSurface() colorWithAlphaComponent:0.45];
         cfg.background.cornerRadius = 12;
-        cfg.titleTextAttributesTransformer = ^NSAttributedString *(NSAttributedString *incoming) {
-            NSMutableAttributedString *out = [incoming mutableCopy];
-            [out addAttribute:NSFontAttributeName value:DumMono(9.0, UIFontWeightSemibold) range:NSMakeRange(0, out.length)];
+        cfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *incoming) {
+            NSMutableDictionary<NSAttributedStringKey, id> *out = [incoming mutableCopy];
+            out[NSFontAttributeName] = DumMono(9.0, UIFontWeightSemibold);
             return out;
         };
         UIButton *button = [UIButton buttonWithConfiguration:cfg primaryAction:[UIAction actionWithHandler:^(UIAction *__unused action) {
@@ -1268,7 +1268,10 @@ static NSString *DumFileSymbol(NSString *name, BOOL isDirectory, BOOL isLink, NS
     [items addObject:[UIAction actionWithTitle:@"Select" image:[UIImage systemImageNamed:@"checkmark.circle"] identifier:nil
                                        handler:^(UIAction *__unused action) { [weakSelf enterSelectionModeWithPath:nil]; }]];
     [items addObject:[UIAction actionWithTitle:@"Open in Advanced" image:[UIImage systemImageNamed:@"wrench.and.screwdriver"] identifier:nil
-                                       handler:^(UIAction *__unused action) { DumPresentAdvancedBrowser(weakSelf, weakSelf->_path); }]];
+                                       handler:^(UIAction *__unused action) {
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf) DumPresentAdvancedBrowser(strongSelf, strongSelf->_path);
+    }]];
     [items addObject:[UIAction actionWithTitle:@"Refresh" image:[UIImage systemImageNamed:@"arrow.clockwise"] identifier:nil
                                        handler:^(UIAction *__unused action) { [weakSelf reloadPath]; }]];
     completion(items);

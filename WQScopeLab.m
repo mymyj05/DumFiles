@@ -43,7 +43,7 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
 - (void)updateRunButton;
 - (void)pathChanged;
 - (void)runTest;
-- (void)showResults:(NSArray *)results;
+- (void)showResults:(NSArray<WQScopeResult *> *)results;
 - (UIView *)rowForResult:(WQScopeResult *)result;
 - (UIButton *)pillButton:(NSString *)title tone:(UIColor *)tone action:(UIAction *)action;
 - (void)setPath:(NSString *)path;
@@ -187,17 +187,17 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     presets.axis = UILayoutConstraintAxisHorizontal;
     presets.spacing = 8;
     presets.distribution = UIStackViewDistributionFillEqually;
-    UIButton *sandbox = [self pillButton:@"Sandbox" tone:DumIon() action:^(UIAction *__unused a) {
+    UIButton *sandbox = [self pillButton:@"Sandbox" tone:DumIon() action:[UIAction actionWithHandler:^(UIAction *__unused a) {
         [self setPath:NSHomeDirectory()];
-    }];
-    UIButton *group = [self pillButton:@"App Group" tone:DumViolet() action:^(UIAction *__unused a) {
+    }]];
+    UIButton *group = [self pillButton:@"App Group" tone:DumViolet() action:[UIAction actionWithHandler:^(UIAction *__unused a) {
         NSString *g = wq_app_group();
         NSString *p = g.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:g].path : nil;
         if (p.length) [self setPath:p];
-    }];
-    UIButton *clear = [self pillButton:@"Clear" tone:DumTextDim() action:^(UIAction *__unused a) {
+    }]];
+    UIButton *clear = [self pillButton:@"Clear" tone:DumTextDim() action:[UIAction actionWithHandler:^(UIAction *__unused a) {
         [self setPath:@""];
-    }];
+    }]];
     [presets addArrangedSubview:sandbox];
     [presets addArrangedSubview:group];
     [presets addArrangedSubview:clear];
@@ -264,9 +264,9 @@ typedef NS_ENUM(NSInteger, WQScopeState) {
     cfg.baseForegroundColor = tone;
     cfg.background.backgroundColor = [tone colorWithAlphaComponent:0.12];
     cfg.background.cornerRadius = 15;
-    cfg.titleTextAttributesTransformer = ^NSAttributedString *(NSAttributedString *incoming) {
-        NSMutableAttributedString *out = [incoming mutableCopy];
-        [out addAttribute:NSFontAttributeName value:DumMono(9.5, UIFontWeightSemibold) range:NSMakeRange(0, out.length)];
+    cfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *incoming) {
+        NSMutableDictionary<NSAttributedStringKey, id> *out = [incoming mutableCopy];
+        out[NSFontAttributeName] = DumMono(9.5, UIFontWeightSemibold);
         return out;
     };
     return [UIButton buttonWithConfiguration:cfg primaryAction:action];

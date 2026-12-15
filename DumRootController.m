@@ -143,11 +143,11 @@
 {
     if (index < 0 || (NSUInteger)index >= _navs.count) return;
     UINavigationController *nav = _navs[(NSUInteger)index];
-    if (_index == index && [self.childViewControllers containsObject:nav] && nav.view.superview) {
+    if (_index == index && [self.children containsObject:nav] && nav.view.superview) {
         [nav popToRootViewControllerAnimated:YES];
         return;
     }
-    for (UIViewController *child in self.childViewControllers) {
+    for (UIViewController *child in self.children) {
         [child willMoveToParentViewController:nil];
         [child.view removeFromSuperview];
         [child removeFromParentViewController];
